@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SQL Simulator</title>
+    <!-- Завантаження Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Стилі для інтерфейсу */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #1a1a2e; /* Глибокий синій/фіолетовий фон */
+            color: #e0e0e0;
+        }
+        /* Стиль для області вводу SQL */
+        #query-input {
+            font-family: 'Consolas', 'Courier New', monospace;
+            min-height: 150px;
+            background-color: #2c2c47; /* Темніший фон для коду */
+            color: #8cffb8; /* Світло-зелений текст для коду */
+            border: 2px solid #4a4e69;
+            resize: vertical;
+        }
+        /* Стиль для таблиці результатів */
+        .sql-table th {
+            background-color: #4a4e69;
+            color: #ffffff;
+            font-weight: 600;
+        }
+        .sql-table td {
+            background-color: #2c2c47;
+            border-color: #4a4e69;
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div class="max-w-6xl mx-auto">
+        <h1 class="text-3xl font-extrabold mb-6 text-pink-400">
+            SQL-Симулятор: Тренування DML (Products)
+        </h1>
+
+        <!-- Блок Вводу Запиту -->
+        <div class="bg-gray-800 p-6 rounded-xl shadow-2xl mb-8">
+            <label for="query-input" class="block text-xl font-semibold mb-3 text-indigo-300">
+                Введіть ваш SQL запит (SELECT, UPDATE, DELETE):
+            </label>
+            <textarea id="query-input" placeholder="Наприклад: SELECT name, price FROM products WHERE category = 'Electronics'" class="w-full p-4 rounded-lg focus:outline-none focus:ring-4 focus:ring-pink-500 transition duration-150"></textarea>
+            <button id="execute-button" class="mt-4 px-6 py-3 bg-pink-600 hover:bg-pink-700 text-white font-bold rounded-lg shadow-lg transition duration-300 transform hover:scale-[1.01]">
+                Виконати Запит
+            </button>
+        </div>
+
+        <!-- Блок Повідомлень та Результатів Запиту -->
+        <div class="bg-gray-800 p-6 rounded-xl shadow-2xl mb-8">
+            <h2 class="text-xl font-semibold mb-3 text-indigo-300">Результат останнього запиту</h2>
+            <div id="query-result" class="p-4 rounded-lg min-h-[50px] bg-gray-900 overflow-x-auto">
+                <!-- Сюди буде виводитися результат SELECT або повідомлення про зміни/помилки -->
+                <p class="text-gray-400 italic">Натисніть "Виконати Запит", щоб побачити результат.</p>
+            </div>
+        </div>
+
+        <!-- Блок Поточної Бази Даних (Products) -->
+        <div class="bg-gray-800 p-6 rounded-xl shadow-2xl">
+            <h2 class="text-xl font-semibold mb-4 text-indigo-300">Поточний стан таблиці `Products`</h2>
+            <div id="database-table-container" class="overflow-x-auto rounded-lg">
+                <!-- Таблиця буде згенерована JavaScript-ом -->
+            </div>
+            <button id="reset-button" class="mt-4 px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-medium rounded-lg transition duration-300">
+                Скинути Базу Даних
+            </button>
+        </div>
+
+    </div>
+
+    <script>
+        // Глобальні змінні для симуляції БД
+        let initialProducts = [
+            { id: 1, name: "Laptop", category: "Electronics", price: 1200, stock: 15 },
+            { id: 2, name: "T-Shirt", category: "Apparel", price: 25, stock: 100 },
+            { id: 3, name: "Coffee Mug", category: "Home Goods", price: 10, stock: 50 },
+            { id: 4, name: "Smartphone", category: "Electronics", price: 800, stock: 30 },
+            { id: 5, name: "Jeans", category: "Apparel", price: 65, stock: 45 }
+        ];
+
+        let products = JSON.parse(JSON.stringify(initialProducts)); // Робоча копія даних
+        let nextId = 6; // Для симуляції додавання нових рядків, хоча ADD/INSERT не реалізовано тут.
+
+        // Елементи DOM
+        const queryInput = document.getElementById('query-input');
+        const executeButton = document.getElementById('execute-button');
+        const queryResultDiv = document.getElementById('query-result');
+        const databaseTableContainer = document.getElementById('database-table-container');
+        const resetButton = document.getElementById('reset-button');
+
+        // --- Утилітарні функції ---
+
+        /**
+         * Відображає результат запиту або повідомлення про помилку/успіх.
+         * @param {string | object[]} content - Текст повідомлення або масив об'єктів (результат SELECT).
+         * @param {boolean} isError - Чи є повідомлення помилкою.
+         */
+        function displayQueryResult(content, isError = false) {
+            queryResultDiv.innerHTML = '';
+            if (isError) {
+                queryResultDiv.classList.add('bg-red-900', 'text-red-300');
+                queryResultDiv.classList.remove('bg-gray-900', 'text-gray-400');
+                queryResultDiv.innerHTML = `<p class="font-bold">ПОМИЛКА SQL:</p><p>${content}</p>`;
+            } else if (typeof content === 'string') {
+                queryResultDiv.classList.remove('bg-red-900', 'text-red-300');
+                queryResultDiv.classList.add('bg-gray-900', 'text-gray-400');
+                queryResultDiv.innerHTML = `<p class="text-green-400 font-medium">${content}</p>`;
+            } else if (Array.isArray(content) && content.length > 0) {
+                // Відображення результату SELECT як таблиці
+                queryResultDiv.classList.remove('bg-red-900', 'text-red-300');
+                queryResultDiv.classList.add('bg-gray-900', 'text-gray-400');
+                queryResultDiv.innerHTML = generateTableHtml(content, 'text-sm');
+            } else if (Array.isArray(content) && content.length === 0) {
+                 queryResultDiv.classList.remove('bg-red-900', 'text-red-300');
+                 queryResultDiv.classList.add('bg-gray-900', 'text-gray-400');
+                 queryResultDiv.innerHTML = `<p class="text-yellow-400 italic">Запит виконано. Повернуто 0 рядків.</p>`;
+            }
+        }
+
+        /**
+         * Генерує HTML-код таблиці з масиву об'єктів.
+         * @param {object[]} data - Дані для відображення.
+         * @param {string} textSizeClass - Клас розміру тексту Tailwind.
+         * @returns {string} HTML-код таблиці.
+         */
+        function generateTableHtml(data, textSizeClass = 'text-base') {
+            if (data.length === 0) return `<p class="text-gray-400 italic">Таблиця порожня.</p>`;
+
+            const headers = Object.keys(data[0]);
+            let html = `<table class="sql-table w-full border-collapse rounded-lg overflow-hidden ${textSizeClass}">`;
+
+            // Заголовки
+            html += '<thead><tr>';
+            headers.forEach(h => {
+                html += `<th class="p-3 border-b-2 border-gray-700 text-left">${h.toUpperCase()}</th>`;
+            });
+            html += '</tr></thead>';
+
+            // Тіло
+            html += '<tbody>';
+            data.forEach((row, index) => {
+                // Чергування кольорів для рядків
+                const rowClass = index % 2 === 0 ? 'hover:bg-gray-700 transition duration-150' : 'bg-[#1f1f33] hover:bg-gray-700 transition duration-150';
+                html += `<tr class="${rowClass}">`;
+                headers.forEach(h => {
+                    let value = row[h] !== undefined ? row[h] : 'NULL';
+                    // Форматування цін
+                    if (h === 'price' && typeof value === 'number') {
+                        value = `$${value.toFixed(2)}`;
+                    }
+                    html += `<td class="p-3 border-t border-gray-700">${value}</td>`;
+                });
+                html += '</tr>';
+            });
+            html += '</tbody></table>';
+
+            return html;
+        }
+
+        /**
+         * Оновлює відображення поточної бази даних.
+         */
+        function renderDatabaseTable() {
+            databaseTableContainer.innerHTML = generateTableHtml(products);
+        }
+
+        // --- Основна Логіка SQL ---
+
+        /**
+         * Виконує введений SQL-запит (дуже спрощений симулятор).
+         */
+        function executeQuery() {
+            const query = queryInput.value.trim();
+            if (!query) {
+                displayQueryResult("Будь ласка, введіть запит.", true);
+                return;
+            }
+
+            // Переведення запиту у верхній регістр для спрощення парсингу
+            const upperQuery = query.toUpperCase();
+
+            try {
+                if (upperQuery.startsWith('SELECT')) {
+                    handleSelect(query);
+                } else if (upperQuery.startsWith('UPDATE')) {
+                    handleUpdate(query);
+                } else if (upperQuery.startsWith('DELETE FROM')) {
+                    handleDelete(query);
+                } else {
+                    displayQueryResult(`Непідтримувана команда або невірний синтаксис: ${query.substring(0, 15)}...`, true);
+                }
+            } catch (e) {
+                console.error("Помилка виконання:", e);
+                displayQueryResult(`Внутрішня помилка виконання: ${e.message}`, true);
+            }
+
+            // Завжди оновлюємо відображення таблиці після будь-якої операції DML
+            renderDatabaseTable();
+        }
+
+        /**
+         * Обробляє SELECT запит.
+         * Синтаксис: SELECT [col1, col2, ...] FROM products [WHERE col = 'value']
+         * @param {string} query
+         */
+        function handleSelect(query) {
+            const selectRegex = /SELECT\s+(.+?)\s+FROM\s+PRODUCTS(?:\s+WHERE\s+(.+))?/i;
+            const match = query.match(selectRegex);
+
+            if (!match) {
+                displayQueryResult("Невірний синтаксис SELECT.", true);
+                return;
+            }
+
+            const columnsString = match[1].trim();
+            const whereClause = match[2] ? match[2].trim() : null;
+
+            let selectedData = [...products];
+
+            // 1. Фільтрація (WHERE)
+            if (whereClause) {
+                selectedData = selectedData.filter(row => evaluateWhereClause(row, whereClause));
+            }
+
+            // 2. Проекція (Вибір колонок)
+            const columns = columnsString === '*' ? Object.keys(products[0] || {}) : columnsString.split(',').map(c => c.trim().toLowerCase());
+
+            const result = selectedData.map(row => {
+                let newRow = {};
+                columns.forEach(col => {
+                    const key = Object.keys(row).find(k => k.toLowerCase() === col);
+                    if (key) {
+                        newRow[key] = row[key];
+                    } else if (columnsString !== '*') {
+                        throw new Error(`Невідома колонка: ${col}`);
+                    }
+                });
+                // Якщо SELECT * і даних немає, newRow буде порожнім
+                if (Object.keys(newRow).length > 0) return newRow;
+                return row; // Повертаємо весь рядок для SELECT *
+            }).filter(item => Object.keys(item).length > 0);
+
+            displayQueryResult(result);
+        }
+
+        /**
+         * Обробляє UPDATE запит.
+         * Синтаксис: UPDATE products SET col1 = val1, col2 = val2 WHERE col = 'value'
+         * @param {string} query
+         */
+        function handleUpdate(query) {
+            const updateRegex = /UPDATE\s+PRODUCTS\s+SET\s+(.+?)\s+WHERE\s+(.+)/i;
+            const match = query.match(updateRegex);
+
+            if (!match) {
+                displayQueryResult("Невірний синтаксис UPDATE.", true);
+                return;
+            }
+
+            const setClause = match[1].trim();
+            const whereClause = match[2].trim();
+
+            const setParts = setClause.split(',').map(part => {
+                const [key, val] = part.split('=').map(s => s.trim());
+                if (!key || !val) throw new Error("Невірний синтаксис SET.");
+                return {
+                    key: key.toLowerCase(),
+                    value: parseSqlValue(val)
+                };
+            });
+
+            let updatedCount = 0;
+            products.forEach(row => {
+                if (evaluateWhereClause(row, whereClause)) {
+                    setParts.forEach(set => {
+                        // Знаходимо ключ з урахуванням регістру
+                        const originalKey = Object.keys(row).find(k => k.toLowerCase() === set.key);
+                        if (originalKey) {
+                            row[originalKey] = set.value;
+                        } else {
+                            // Проігноруємо неіснуючі колонки при UPDATE, або викинемо помилку
+                            console.warn(`Колонка ${set.key} не існує.`);
+                        }
+                    });
+                    updatedCount++;
+                }
+            });
+
+            displayQueryResult(`Запит UPDATE виконано. Оновлено ${updatedCount} рядків.`);
+        }
+
+        /**
+         * Обробляє DELETE запит.
+         * Синтаксис: DELETE FROM products WHERE col = 'value'
+         * @param {string} query
+         */
+        function handleDelete(query) {
+            const deleteRegex = /DELETE\s+FROM\s+PRODUCTS\s+WHERE\s+(.+)/i;
+            const match = query.match(deleteRegex);
+
+            if (!match) {
+                displayQueryResult("Невірний синтаксис DELETE. WHERE є обов'язковим для симулятора.", true);
+                return;
+            }
+
+            const whereClause = match[1].trim();
+            let deletedCount = 0;
+
+            const remainingProducts = products.filter(row => {
+                const shouldKeep = !evaluateWhereClause(row, whereClause);
+                if (!shouldKeep) {
+                    deletedCount++;
+                }
+                return shouldKeep;
+            });
+
+            products = remainingProducts;
+
+            displayQueryResult(`Запит DELETE виконано. Видалено ${deletedCount} рядків.`);
+        }
+
+        // --- Парсинг Умов (WHERE) ---
+
+        /**
+         * Парсить і виконує просту умову WHERE для рядка.
+         * Підтримує тільки прості порівняння: col = value
+         * @param {object} row - Рядок даних.
+         * @param {string} whereClause - Умова WHERE (наприклад, "price > 50 AND category = 'Apparel'").
+         * @returns {boolean} Результат виконання умови.
+         */
+        function evaluateWhereClause(row, whereClause) {
+            // Дуже спрощений парсер: розбиваємо по AND/OR
+            const clauses = whereClause.split(/\s+AND\s+/i);
+            let isMatch = true;
+
+            for (const clause of clauses) {
+                let currentResult = false;
+
+                // Спробуємо знайти оператор порівняння (=, >, <, >=, <=, !=)
+                const operators = ['>=', '<=', '!=', '=', '>', '<'];
+                let operator = operators.find(op => clause.includes(op));
+
+                if (!operator) {
+                     throw new Error(`Невідомий оператор порівняння у WHERE: ${clause}`);
+                }
+
+                // Розбиваємо ліву та праву частину
+                let [left, right] = clause.split(operator).map(s => s.trim());
+
+                // 1. Отримуємо значення колонки (ліва частина)
+                const columnKey = Object.keys(row).find(k => k.toLowerCase() === left.toLowerCase());
+                if (!columnKey) {
+                    throw new Error(`Невідома колонка у WHERE: ${left}`);
+                }
+                const leftValue = row[columnKey];
+
+                // 2. Парсимо значення для порівняння (права частина)
+                const rightValue = parseSqlValue(right);
+
+                // 3. Виконуємо порівняння
+                switch (operator) {
+                    case '=':
+                        currentResult = (leftValue == rightValue); // Використовуємо == для гнучкості типів
+                        break;
+                    case '!=':
+                        currentResult = (leftValue != rightValue);
+                        break;
+                    case '>':
+                        currentResult = (leftValue > rightValue);
+                        break;
+                    case '<':
+                        currentResult = (leftValue < rightValue);
+                        break;
+                    case '>=':
+                        currentResult = (leftValue >= rightValue);
+                        break;
+                    case '<=':
+                        currentResult = (leftValue <= rightValue);
+                        break;
+                    default:
+                        throw new Error(`Нереалізований оператор: ${operator}`);
+                }
+
+                if (!currentResult) {
+                    isMatch = false; // Якщо хоча б одна умова AND не виконується, весь WHERE хибний
+                    break;
+                }
+            }
+            return isMatch;
+        }
+
+        /**
+         * Парсить строкове SQL-значення (наприклад, 'text' або 100) у відповідний тип JS.
+         * @param {string} sqlValue
+         * @returns {string | number | boolean}
+         */
+        function parseSqlValue(sqlValue) {
+            // Видалення лапок для строкових значень
+            if ((sqlValue.startsWith("'") && sqlValue.endsWith("'")) || (sqlValue.startsWith('"') && sqlValue.endsWith('"'))) {
+                return sqlValue.substring(1, sqlValue.length - 1);
+            }
+            // Парсинг чисел
+            if (!isNaN(sqlValue) && sqlValue.trim() !== '') {
+                return Number(sqlValue);
+            }
+            // Парсинг булевих значень (якщо потрібно)
+            if (sqlValue.toUpperCase() === 'TRUE') return true;
+            if (sqlValue.toUpperCase() === 'FALSE') return false;
+
+            return sqlValue; // Повертаємо як рядок за замовчуванням
+        }
+
+        // --- Ініціалізація та Події ---
+
+        /**
+         * Скидає базу даних до початкового стану.
+         */
+        function resetDatabase() {
+             // Глибока копія початкових даних
+            products = JSON.parse(JSON.stringify(initialProducts));
+            nextId = 6;
+            renderDatabaseTable();
+            displayQueryResult("Базу даних скинуто до початкового стану.");
+        }
+
+        // Прив'язка подій
+        executeButton.addEventListener('click', executeQuery);
+        resetButton.addEventListener('click', resetDatabase);
+
+        // Обробка Enter в полі вводу
+        queryInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault(); // Запобігаємо стандартному переходу на новий рядок
+                executeQuery();
+            }
+        });
+
+        // Початкове відображення
+        document.addEventListener('DOMContentLoaded', () => {
+            renderDatabaseTable();
+            queryInput.focus();
+        });
+
+    </script>
+</body>
+</html>
